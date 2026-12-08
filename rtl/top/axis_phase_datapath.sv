@@ -29,7 +29,8 @@ output  logic        [CNT_W-1:0]    dbg_reserved_count,
 output  logic        [CNT_W-1:0]    dbg_fifo_count,
 
 //配置
-input   logic                       commit_pending
+input   logic                       commit_pending,
+output  logic                       pipeline_empty
 );
 
 //硬件里的“丢弃”通常不是擦除 bit，而是“不再给这些 bit 有效身份”。
@@ -66,6 +67,7 @@ logic                       pb_s_ready;
 logic                       pb_s_valid;
 logic                       pb_m_last;
 logic                       pb_m_ready;
+logic                       prev_pluse_empty;
 //complex_conj_mult模块x
 logic                       x_conj_svalid;
 logic   signed  [IQ_W-1:0]  cur_x_i;
@@ -92,6 +94,8 @@ logic                       y_conj_mlast;
 logic                       y_conj_mvalid;
 logic   signed  [2*IQ_W:0]  y_conj_real;
 logic   signed  [2*IQ_W:0]  y_conj_imag;
+logic                       x_conj_empty;
+logic                       y_conj_empty;
 //ploarization_combine 模块
 logic                       pol_s_valid;
 logic                       pol_s_ready;
@@ -101,6 +105,7 @@ logic                       pol_m_ready;
 logic   signed [2*IQ_W+1:0] pol_m_real;
 logic   signed [2*IQ_W+1:0] pol_m_imag;
 logic                       pol_m_last;
+
 //cordic 模块
 logic                       cordic_s_ready;
 logic                       cordic_m_valid;
@@ -117,6 +122,8 @@ logic                       unwrap_m_tlast;
 //管理帧状态
 logic frame_active;
 logic input_allowed;
+
+logic postproc_empty=!unwrap_m_tvalid&&!m_axis_tvalid;
 
 assign input_allowed = !commit_pending||frame_active;
 
@@ -147,6 +154,18 @@ assign pol_m_ready = cordic_s_ready;
 
 assign cordic_m_ready = unwrap_s_ready;
 
+assign conj_pair_empty = x_conj_empty&&y_conj_empty;
+assign polarization_empty = !pol_m_valid;
+assign cordic_empty = (dbg_reserved_count==0);
+assign frontend_empty =
+    prev_pluse_empty &&
+    conj_pair_empty &&
+    polarization_empty;
+assign pipeline_empty =
+    frontend_empty &&
+    cordic_empty &&
+    postproc_empty;
+
 prev_pulse_buffer #(
 .DATA_W             (DATA_W),
 .DEPTH              (RANGE_BINS)
@@ -164,7 +183,8 @@ prev_pulse_buffer #(
 .m_previous_data     (pb_m_prev_data ),
 .m_current_data      (pb_m_data      ),
 .m_last              (pb_m_last      ),
-.m_prev_valid        (pb_m_prev_valid)
+.m_prev_valid        (pb_m_prev_valid),
+.prev_pluse_empty    (prev_pluse_empty)
 );
 
 //conjx_mult

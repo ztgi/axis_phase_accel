@@ -33,12 +33,8 @@ module axi_lite_regs#(
 
     // 来自控制模块的任务运行状态
     input  logic        busy,
+    input  logic        pipeline_empty,
 
-    // 来自各级数据通路的排空状态
-    // empty=1 必须表示该级没有尚未处理或输出的数据
-    input  logic        frontend_empty,
-    input  logic        cordic_empty,
-    input  logic        postproc_empty,
 
     // 启动命令：写 CTRL[0]=1 后产生一个时钟周期的脉冲
     output logic        start_pulse,
@@ -113,7 +109,6 @@ module axi_lite_regs#(
     wire        write_pair_ready;
     wire        wr_ctrl;
 
-    wire        pipeline_empty;
     wire        commit_safe;
     wire        commit_accept;
     wire        commit_reject;
@@ -270,9 +265,7 @@ module axi_lite_regs#(
     // busy 应由上层及时反映任务启动和运行状态。
     // ============================================================
 
-    assign pipeline_empty = frontend_empty &&
-                            cordic_empty   &&
-                            postproc_empty;
+
     assign k_valid = (shadow_k>=1)&&(shadow_k<=MAX_K);
     assign commit_safe = !busy && pipeline_empty;
 
