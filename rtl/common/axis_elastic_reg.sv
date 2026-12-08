@@ -29,6 +29,8 @@ assign s_ready = m_ready||!valid_reg;
 always_ff @( posedge clk or negedge rst_n ) begin 
   if(!rst_n) begin
     valid_reg <= 1'b0;
+    data_reg  <= '0;
+    last_reg  <= 1'b0;
   end else if (s_ready) begin
     valid_reg <= s_valid;
     if(s_valid) begin

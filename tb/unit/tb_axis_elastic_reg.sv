@@ -53,6 +53,7 @@ module tb_axis_elastic_reg;
 
         // 保持复位几个时钟周期
       repeat (3) @(posedge clk);
+      @(negedge clk);
       rst_n = 1'b1;
 
       // 等待组合信号和寄存器状态稳定
