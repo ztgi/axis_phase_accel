@@ -1,8 +1,4 @@
-// Simulation-only mirror of rtl/top/axis_phase_datapath.sv.
-// The RTL top currently omits the spatial_diff instance name, which XSim
-// rejects during elaboration.  This harness preserves the datapath wiring and
-// adds only the required instance name so transaction-level debug can run
-// without modifying RTL.
+// Simulation-only datapath harness for transaction-level debug with a fixed K.
 module axis_phase_datapath_debug_dut #(
     parameter int RANGE_BINS = 1024,
     parameter int IQ_W       = 16,
@@ -149,11 +145,12 @@ module axis_phase_datapath_debug_dut #(
     );
 
     sptial_diff #(
-        .UNWRAP_W(UNWRAP_W), .K(K)
+        .UNWRAP_W(UNWRAP_W), .MAX_K(K)
     ) u_spatial_diff (
         .clk(clk), .rst_n(rst_n),
         .s_axis_tvalid(unwrap_m_tvalid), .s_axis_tready(unwrap_m_tready),
         .s_axis_tdata(unwrap_m_tdata), .s_axis_tlast(unwrap_m_tlast),
+        .active_k(8'(K)), .sptial_empty(),
         .m_axis_tvalid(m_axis_tvalid), .m_axis_tready(m_axis_tready),
         .m_axis_tdata(m_axis_tdata), .m_axis_tlast(m_axis_tlast)
     );

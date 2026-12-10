@@ -1,5 +1,6 @@
 module axi_lite_regs#(
-    parameter int MAX_K = 8
+    parameter int unsigned MAX_K = 8,
+    parameter logic [7:0] DEFAULT_K = 8'd2
 ) (
     input  logic        ACLK,
     input  logic        ARESETN,
@@ -35,10 +36,11 @@ module axi_lite_regs#(
     input  logic        busy,
     input  logic        pipeline_empty,
 
-
     // 启动命令：写 CTRL[0]=1 后产生一个时钟周期的脉冲
     output logic        start_pulse,
 
+    //提交已接受，数据通路用它阻止下一帧进入。
+    output logic        commit_pending,
     // 当前生效的配置，供数据通路使用
     output logic [7:0]  active_k
 );
@@ -66,7 +68,6 @@ module axi_lite_regs#(
     localparam logic [1:0] RESP_OKAY   = 2'b00;
     localparam logic [1:0] RESP_SLVERR = 2'b10;
 
-    localparam logic [7:0] DEFAULT_K = 8'd2;
 
     // ============================================================
     // AXI-Lite 通道缓存
@@ -96,7 +97,6 @@ module axi_lite_regs#(
     logic [7:0] commit_k_reg;
 
     logic       commit_pulse;
-    logic       commit_pending;
     logic       commit_done;
     logic       commit_overrun;
     logic       commit_error;
@@ -266,7 +266,13 @@ module axi_lite_regs#(
     // ============================================================
 
 
-    assign k_valid = (shadow_k>=1)&&(shadow_k<=MAX_K);
+    // K 的寄存器接口为 8 位，复位配置也必须落在合法范围内。
+    if (MAX_K < 1 || MAX_K > 255 ||
+        DEFAULT_K == 8'd0 || DEFAULT_K > MAX_K) begin : g_invalid_k_config
+        initial $fatal(1, "Require 1 <= DEFAULT_K <= MAX_K <= 255");
+    end
+
+    assign k_valid = (shadow_k >= 8'd1) && (shadow_k <= MAX_K);
     assign commit_safe = !busy && pipeline_empty;
 
     assign commit_accept = commit_pulse && !commit_pending&&k_valid;

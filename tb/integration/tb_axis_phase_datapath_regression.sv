@@ -16,10 +16,11 @@ module tb_axis_phase_datapath_regression;
 
     axis_phase_datapath #(
         .RANGE_BINS(DEPTH), .IQ_W(16), .DATA_W(64), .PHASE_W(16),
-        .UNWRAP_W(32), .K(K), .LATENCY(LATENCY),
+        .UNWRAP_W(32), .MAX_K(K), .LATENCY(LATENCY),
         .FIFO_DEPTH(FIFO_DEPTH), .CNT_W(CNT_W)
     ) dut (
         .clk(clk), .rst_n(rst_n),
+        .active_k(8'(K)), .commit_pending(1'b0), .pipeline_empty(),
         .s_axis_tvalid(sv), .s_axis_tready(sr), .s_axis_tdata(sd), .s_axis_tlast(sl),
         .m_axis_tvalid(mv), .m_axis_tready(mr), .m_axis_tdata(md), .m_axis_tlast(ml),
         .dbg_reserved_count(reserved_count), .dbg_fifo_count(fifo_count)
@@ -56,7 +57,7 @@ module tb_axis_phase_datapath_regression;
     logic signed [31:0] ref_acc = 0;
     int cycle = 0, errors = 0, epoch_errors = 0;
     int raw_out = 0, compute_pb = 0, top_out = 0, top_last = 0;
-    int counts[10];
+    int counts[9];
     int pushes = 0, top_stalls = 0, source_stalls = 0, max_credit = 0;
     int overlap = 0, wrap_up = 0, wrap_down = 0;
     bit held[11];
@@ -77,7 +78,7 @@ module tb_axis_phase_datapath_regression;
             2: return "X_OUT"; 3: return "Y_OUT";
             4: return "POL_IN"; 5: return "CORDIC_IN";
             6: return "CORDIC_CORE"; 7: return "CORDIC_OUT";
-            8: return "UNWRAP_CORE"; 9: return "UNWRAP_OUT";
+            8: return "UNWRAP_OUT";
             default: return "UNKNOWN";
         endcase
     endfunction
@@ -222,7 +223,7 @@ module tb_axis_phase_datapath_regression;
                 4: expected={c.last,c.xr,c.xi,c.yr,c.yi};
                 5: expected={c.last,c.pr,c.pi};
                 6,7: expected={c.last,c.phase};
-                8,9: expected={c.last,c.unwrapped};
+                8: expected={c.last,c.unwrapped};
                 default: expected='x;
             endcase
             if(actual !== expected)
@@ -306,13 +307,8 @@ module tb_axis_phase_datapath_regression;
             if(dut.u_cordic_atan2_axis.fifo_push) pushes++;
             if(dut.u_cordic_atan2_axis.core_valid && !dut.u_cordic_atan2_axis.fifo_push) fail("CORDIC result dropped at FIFO");
             if(dut.cordic_m_valid && dut.cordic_m_ready) check_stage(7,{dut.cordic_m_last,dut.cordic_m_phase});
-            if(dut.u_phase_unwrap_axis.out_valid) begin
-                check_stage(8,{dut.u_phase_unwrap_axis.out_last,dut.u_phase_unwrap_axis.phase_out});
-                if (!dut.u_phase_unwrap_axis.stage_ready)
-                    $display("DIAG c=%0d unwrap result index=%0d cannot enter wrapper; last=%b data=%0d",
-                        cycle,counts[8]-1,dut.u_phase_unwrap_axis.out_last,$signed(dut.u_phase_unwrap_axis.phase_out));
-            end
-            if(dut.unwrap_m_tvalid && dut.unwrap_m_tready) check_stage(9,{dut.unwrap_m_tlast,dut.unwrap_m_tdata});
+            // Unwrap now has one elastic output and no separate core result.
+            if(dut.unwrap_m_tvalid && dut.unwrap_m_tready) check_stage(8,{dut.unwrap_m_tlast,dut.unwrap_m_tdata});
             if(mv && mr) begin
                 if(top_out>=output_expected.size()) fail("TOP extra output");
                 else begin
@@ -436,7 +432,7 @@ module tb_axis_phase_datapath_regression;
         drained=0;
         for(wait_cycles=0;wait_cycles<1600;wait_cycles++) begin
             @(negedge clk);
-            if(raw_out==raw_expected.size() && counts[9]==compute_expected.size() &&
+            if(raw_out==raw_expected.size() && counts[8]==compute_expected.size() &&
                 top_out==output_expected.size() && reserved_count==0 && !mv && !dut.unwrap_m_tvalid) begin
                 drained=1; break;
             end
@@ -449,16 +445,17 @@ module tb_axis_phase_datapath_regression;
         if(raw_expected.size()!=frames*n_bins || offered.size()!=frames*n_bins) fail("external input count");
         if(raw_out!=frames*n_bins) fail("raw PB output count");
         if(compute_pb!=ideal_compute || compute_expected.size()!=ideal_compute) fail("PB warm-up/compute count");
-        for(int s=0;s<10;s++)
+        for(int s=0;s<$size(counts);s++)
             if(counts[s]!=ideal_compute) fail($sformatf("%s count expected=%0d actual=%0d",stage_name(s),ideal_compute,counts[s]));
         if(pushes!=ideal_compute) fail("CORDIC FIFO push count");
         if(output_expected.size()!=ideal_top || top_out!=ideal_top) fail($sformatf("TOP count expected=%0d actual=%0d",ideal_top,top_out));
         if(top_last!=((n_bins>K)?frames-1:0)) fail("TOP TLAST count");
         if(reserved_count!==0 || fifo_count!==0) fail("credit/FIFO not empty after drain");
-        $display("COUNTS case=%s input=%0d PB=%0d compute=%0d cordic=%0d unwrap_core=%0d unwrap=%0d output=%0d expected_output=%0d last=%0d",
-            case_name,raw_expected.size(),raw_out,compute_pb,counts[7],counts[8],counts[9],top_out,ideal_top,top_last);
-        $display("STAGES X_IN=%0d Y_IN=%0d X_OUT=%0d Y_OUT=%0d POL_IN=%0d CORDIC_IN=%0d CORDIC_CORE=%0d FIFO_PUSH=%0d CORDIC_OUT=%0d UNWRAP_CORE=%0d UNWRAP_OUT=%0d",
-            counts[0],counts[1],counts[2],counts[3],counts[4],counts[5],counts[6],pushes,counts[7],counts[8],counts[9]);
+        if(dut.pipeline_empty !== 1'b1) fail("pipeline_empty did not assert after drain");
+        $display("COUNTS case=%s input=%0d PB=%0d compute=%0d cordic=%0d unwrap=%0d output=%0d expected_output=%0d last=%0d",
+            case_name,raw_expected.size(),raw_out,compute_pb,counts[7],counts[8],top_out,ideal_top,top_last);
+        $display("STAGES X_IN=%0d Y_IN=%0d X_OUT=%0d Y_OUT=%0d POL_IN=%0d CORDIC_IN=%0d CORDIC_CORE=%0d FIFO_PUSH=%0d CORDIC_OUT=%0d UNWRAP_OUT=%0d",
+            counts[0],counts[1],counts[2],counts[3],counts[4],counts[5],counts[6],pushes,counts[7],counts[8]);
         $display("COVER case=%s source_stalls=%0d top_stalls=%0d max_credit=%0d overlap=%0d wrap_up=%0d wrap_down=%0d",
             case_name,source_stalls,top_stalls,max_credit,overlap,wrap_up,wrap_down);
     endtask
@@ -504,7 +501,7 @@ module tb_axis_phase_datapath_regression;
             reset_epoch();
             mr=1;
             repeat(64) @(negedge clk);
-            if(raw_out!=0 || top_out!=0 || counts[9]!=0) fail("stale transaction escaped reset");
+            if(raw_out!=0 || top_out!=0 || counts[8]!=0) fail("stale transaction escaped reset");
             send_frames(frames,n_bins,0);
         end else if(case_name=="stall" || case_name=="stall_last") begin
             fork

@@ -41,12 +41,10 @@ module tb_axis_phase_datapath_debug;
     int cnt_cordic_core_out;
     int cnt_cordic_fifo_push;
     int cnt_cordic_out;
-    int cnt_unwrap_core_out;
     int cnt_unwrap_out;
     int cnt_top_out;
     int cnt_top_last;
     int cnt_unwrap_last;
-    int cnt_unwrap_core_last;
     string test_name;
 
     axis_phase_datapath_debug_dut #(
@@ -107,12 +105,10 @@ module tb_axis_phase_datapath_debug;
         cnt_cordic_core_out     = 0;
         cnt_cordic_fifo_push    = 0;
         cnt_cordic_out          = 0;
-        cnt_unwrap_core_out     = 0;
         cnt_unwrap_out          = 0;
         cnt_top_out             = 0;
         cnt_top_last            = 0;
         cnt_unwrap_last         = 0;
-        cnt_unwrap_core_last    = 0;
     end
     endtask
 
@@ -154,12 +150,11 @@ module tb_axis_phase_datapath_debug;
         $display("COUNTS ext_in=%0d pb_raw=%0d pb_compute=%0d x_in=%0d y_in=%0d x_out=%0d y_out=%0d pol_in=%0d",
                  cnt_ext_in, cnt_pb_raw_out, cnt_pb_compute,
                  cnt_x_in, cnt_y_in, cnt_x_out, cnt_y_out, cnt_pol_in);
-        $display("COUNTS cordic_in=%0d core_out=%0d fifo_push=%0d cordic_out=%0d unwrap_core_out=%0d unwrap_out=%0d top_out=%0d",
+        $display("COUNTS cordic_in=%0d core_out=%0d fifo_push=%0d cordic_out=%0d unwrap_out=%0d top_out=%0d",
                  cnt_cordic_in, cnt_cordic_core_out, cnt_cordic_fifo_push,
-                 cnt_cordic_out, cnt_unwrap_core_out, cnt_unwrap_out,
-                 cnt_top_out);
-        $display("LASTS unwrap_core=%0d unwrap_out=%0d top_out=%0d reserved=%0d fifo=%0d",
-                 cnt_unwrap_core_last, cnt_unwrap_last, cnt_top_last,
+                 cnt_cordic_out, cnt_unwrap_out, cnt_top_out);
+        $display("LASTS unwrap_out=%0d top_out=%0d reserved=%0d fifo=%0d",
+                 cnt_unwrap_last, cnt_top_last,
                  dbg_reserved_count, dbg_fifo_count);
     end
     endtask
@@ -207,18 +202,6 @@ module tb_axis_phase_datapath_debug;
                          $signed(dut.cordic_m_phase));
             end
 
-            if (dut.u_phase_unwrap_axis.out_valid) begin
-                cnt_unwrap_core_out++;
-                if (dut.u_phase_unwrap_axis.out_last)
-                    cnt_unwrap_core_last++;
-                $display("EV %s c=%0d UNWRAP_CORE_OUT last=%0b data=%0d wrap_full=%0b wrap_ready=%0b",
-                         test_name, cycle,
-                         dut.u_phase_unwrap_axis.out_last,
-                         $signed(dut.u_phase_unwrap_axis.phase_out),
-                         dut.u_phase_unwrap_axis.valid_reg,
-                         dut.unwrap_m_tready);
-            end
-
             if (dut.unwrap_m_tvalid && dut.unwrap_m_tready) begin
                 cnt_unwrap_out++;
                 if (dut.unwrap_m_tlast)
@@ -237,18 +220,14 @@ module tb_axis_phase_datapath_debug;
                          $signed(m_axis_tdata));
             end
 
-            if (dut.u_phase_unwrap_axis.out_valid ||
-                dut.u_phase_unwrap_axis.valid_reg ||
-                dut.unwrap_m_tvalid || m_axis_tvalid) begin
+            if (dut.unwrap_m_tvalid || m_axis_tvalid) begin
                 #1;
-                $display("ST %s c=%0d core_out=%0b core_data=%0d prev_raw=%0d unwrap_acc=%0d wrap_v=%0b wrap_data=%0d spatial_ready=%0b top_v=%0b top_r=%0b",
+                $display("ST %s c=%0d prev_raw=%0d unwrap_acc=%0d unwrap_v=%0b unwrap_data=%0d spatial_ready=%0b top_v=%0b top_r=%0b",
                          test_name, cycle,
-                         dut.u_phase_unwrap_axis.out_valid,
-                         $signed(dut.u_phase_unwrap_axis.phase_out),
-                         $signed(dut.u_phase_unwrap_axis.u_phase_unwrap.prev_raw_phase),
-                         $signed(dut.u_phase_unwrap_axis.u_phase_unwrap.unwrap_phase_reg),
-                         dut.u_phase_unwrap_axis.valid_reg,
-                         $signed(dut.u_phase_unwrap_axis.phase_reg),
+                         $signed(dut.u_phase_unwrap_axis.prev_raw_phase),
+                         $signed(dut.u_phase_unwrap_axis.unwrap_phase_reg),
+                         dut.unwrap_m_tvalid,
+                         $signed(dut.unwrap_m_tdata),
                          dut.unwrap_m_tready,
                          m_axis_tvalid, m_axis_tready);
             end
@@ -306,9 +285,9 @@ module tb_axis_phase_datapath_debug;
         #2;
         print_summary(8);
 
-        if (cnt_unwrap_core_out != cnt_unwrap_out)
-            $display("RESULT BACKPRESSURE PROVED_LOSS: unwrap core produced %0d, wrapper transferred %0d",
-                     cnt_unwrap_core_out, cnt_unwrap_out);
+        if (cnt_cordic_out != cnt_unwrap_out)
+            $display("RESULT BACKPRESSURE PROVED_LOSS: unwrap accepted %0d, transferred %0d",
+                     cnt_cordic_out, cnt_unwrap_out);
         else
             $display("RESULT BACKPRESSURE NO_UNWRAP_LOSS");
 

@@ -52,10 +52,11 @@ module tb_spatial_diff();
     //============================================================
     sptial_diff #(
         .UNWRAP_W       (UNWRAP_W     ),
-        .K              (K            )
+        .MAX_K          (K            )
     )   dut (
         .clk            (clk          ),       
         .rst_n          (rst_n        ),
+        .active_k       (8'(K)         ),
         .s_axis_tvalid  (s_axis_tvalid),
         .s_axis_tdata   (s_axis_tdata ),
         .s_axis_tlast   (s_axis_tlast ),
@@ -63,7 +64,8 @@ module tb_spatial_diff();
         .m_axis_tvalid  (m_axis_tvalid),
         .m_axis_tdata   (m_axis_tdata ),
         .m_axis_tlast   (m_axis_tlast ),
-        .m_axis_tready  (m_axis_tready)
+        .m_axis_tready  (m_axis_tready),
+        .sptial_empty   ()
     );
 
     //============================================================

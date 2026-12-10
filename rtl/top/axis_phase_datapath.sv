@@ -6,7 +6,7 @@ parameter int PHASE_W       = 16    ,   //CORDIC输出相位
 parameter int FIFO_DEPTH    = 32    ,   //FIFO深度
 parameter int CNT_W         = 6     ,   //缓冲计数
 parameter int UNWRAP_W      = 32    ,   //解缠相位
-parameter int K             = 3     ,   //空间差分间隔
+parameter int unsigned MAX_K = 8    ,   //空间差分间隔上限
 parameter int DATA_W        = 64
 ) (
 input   logic                       clk             ,
@@ -30,8 +30,10 @@ output  logic        [CNT_W-1:0]    dbg_fifo_count,
 
 //配置
 input   logic                       commit_pending,
-output  logic                       pipeline_empty
+output  logic                       pipeline_empty,
+input   logic        [7:0]          active_k
 );
+
 
 //硬件里的“丢弃”通常不是擦除 bit，而是“不再给这些 bit 有效身份”。
 // 每个 range_bin：
@@ -94,8 +96,7 @@ logic                       y_conj_mlast;
 logic                       y_conj_mvalid;
 logic   signed  [2*IQ_W:0]  y_conj_real;
 logic   signed  [2*IQ_W:0]  y_conj_imag;
-logic                       x_conj_empty;
-logic                       y_conj_empty;
+
 //ploarization_combine 模块
 logic                       pol_s_valid;
 logic                       pol_s_ready;
@@ -122,8 +123,12 @@ logic                       unwrap_m_tlast;
 //管理帧状态
 logic frame_active;
 logic input_allowed;
-
-logic postproc_empty=!unwrap_m_tvalid&&!m_axis_tvalid;
+logic spatial_empty;
+logic conj_pair_empty;
+logic polarization_empty;
+logic cordic_empty;
+logic frontend_empty;
+logic postproc_empty;
 
 assign input_allowed = !commit_pending||frame_active;
 
@@ -154,9 +159,11 @@ assign pol_m_ready = cordic_s_ready;
 
 assign cordic_m_ready = unwrap_s_ready;
 
-assign conj_pair_empty = x_conj_empty&&y_conj_empty;
+assign conj_pair_empty = !x_conj_mvalid&&!y_conj_mvalid;
 assign polarization_empty = !pol_m_valid;
-assign cordic_empty = (dbg_reserved_count==0);
+assign cordic_empty = (dbg_reserved_count=='0);
+// Unwrap 输出为空，且 Spatial Diff 已交付结果并清除帧内历史。
+assign postproc_empty = !unwrap_m_tvalid && spatial_empty;
 assign frontend_empty =
     prev_pluse_empty &&
     conj_pair_empty &&
@@ -287,7 +294,7 @@ phase_unwrap_axis #(
 
 sptial_diff #(
 .UNWRAP_W  (UNWRAP_W),
-.K         (K)
+.MAX_K        (MAX_K)
 ) u_spatial_diff (
 .clk                        (clk            ),
 .rst_n                      (rst_n          ),
@@ -296,13 +303,13 @@ sptial_diff #(
 .s_axis_tdata               (unwrap_m_tdata ),
 .s_axis_tlast               (unwrap_m_tlast ),
 .s_axis_tready              (unwrap_m_tready),
-
+.active_k                   (active_k       ),
 
 .m_axis_tvalid              (m_axis_tvalid  ),
 .m_axis_tdata               (m_axis_tdata   ),
 .m_axis_tlast               (m_axis_tlast   ),
-.m_axis_tready              (m_axis_tready  )
-
+.m_axis_tready              (m_axis_tready  ),
+.sptial_empty               (spatial_empty  )
 );
 
 wire input_fire = s_axis_tvalid && s_axis_tready;

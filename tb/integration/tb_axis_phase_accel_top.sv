@@ -88,13 +88,16 @@ module tb_axis_phase_accel_top;
         .DATA_W     (64),
         .PHASE_W    (16),
         .UNWRAP_W   (32),
-        .K          (K),
+        .MAX_K      (K),
         .LATENCY    (LATENCY),
         .FIFO_DEPTH (FIFO_DEPTH),
         .CNT_W      (CNT_W)
     ) dut (
         .clk                (clk),
         .rst_n              (rst_n),
+        .active_k           (8'(K)),
+        .commit_pending     (1'b0),
+        .pipeline_empty     (),
         .s_axis_tvalid      (s_axis_tvalid),
         .s_axis_tready      (s_axis_tready),
         .s_axis_tdata       (s_axis_tdata),
