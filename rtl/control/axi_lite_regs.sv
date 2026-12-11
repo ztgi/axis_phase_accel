@@ -54,7 +54,7 @@ module axi_lite_regs#(
     // 0x04    STATUS      状态字              SLVERR
     // 0x08    SHADOW_K    待提交配置          更新低 8 位
     // 0x0C    ACTIVE_K    当前生效配置        SLVERR
-    //
+    // 0x10    CLEAR_ERROR SLVERR           W1C清除错误
     // CTRL 为命令寄存器，写 1 触发，写 0 无操作。
     // CTRL 和 SHADOW_K 的有效数据均位于第 0 字节，
     // 因此只有 WSTRB[0]=1 时才执行对应操作。
@@ -64,6 +64,7 @@ module axi_lite_regs#(
     localparam logic [31:0] ADDR_STATUS   = 32'h0000_0004;
     localparam logic [31:0] ADDR_SHADOW_K = 32'h0000_0008;
     localparam logic [31:0] ADDR_ACTIVE_K = 32'h0000_000C;
+    localparam logic [31:0] ADDR_CLEAR_ERROR = 32'h0000_0010;
 
     localparam logic [1:0] RESP_OKAY   = 2'b00;
     localparam logic [1:0] RESP_SLVERR = 2'b10;
@@ -100,6 +101,7 @@ module axi_lite_regs#(
     logic       commit_done;
     logic       commit_overrun;
     logic       commit_error;
+    logic       clear_commit_error;
 
     wire        aw_fire;
     wire        w_fire;
@@ -108,6 +110,7 @@ module axi_lite_regs#(
     wire        r_fire;
     wire        write_pair_ready;
     wire        wr_ctrl;
+    wire        wr_clear_error;
 
     wire        commit_safe;
     wire        commit_accept;
@@ -147,6 +150,8 @@ module axi_lite_regs#(
     // 完整比较偏移地址，避免每隔 0x40 重复映射。
     assign wr_ctrl = write_pair_ready &&
                      (awaddr_reg == ADDR_CTRL);
+    assign wr_clear_error = write_pair_ready && (wstrb_reg[0]==1'b1) && (wdata_reg[0]==1'b1) &&
+                     (awaddr_reg == ADDR_CLEAR_ERROR);
 
     // ============================================================
     // 写地址缓存
@@ -204,7 +209,8 @@ module axi_lite_regs#(
 
             case (awaddr_reg)
                 ADDR_CTRL,
-                ADDR_SHADOW_K:
+                ADDR_SHADOW_K,
+                ADDR_CLEAR_ERROR:
                     bresp_reg <= RESP_OKAY;
 
                 default:
@@ -242,15 +248,19 @@ module axi_lite_regs#(
         if (!ARESETN) begin
             start_pulse  <= 1'b0;
             commit_pulse <= 1'b0;
+            clear_commit_error <= 1'b0;
         end
         else begin
             // 默认清零，使输出保持单周期脉冲。
             start_pulse  <= 1'b0;
             commit_pulse <= 1'b0;
-
+            clear_commit_error <= 1'b0;
             if (wr_ctrl && wstrb_reg[0]) begin
                 start_pulse  <= wdata_reg[0];
                 commit_pulse <= wdata_reg[1];
+            end
+            if(wr_clear_error)  begin
+                clear_commit_error <= 1'b1;
             end
         end
     end
@@ -325,8 +335,9 @@ module axi_lite_regs#(
 
                 if(commit_reject_cfg) begin
                     commit_error <= 1'b1;
+                end else if(clear_commit_error) begin
+                    commit_error <= 1'b0;
                 end
-                
             end
         end
     end
@@ -336,9 +347,11 @@ module axi_lite_regs#(
     // bit 1：commit_pending
     // bit 2：commit_done
     // bit 3：commit_overrun
-    // bit 31:4：保留，读回 0
+    // bit 4: commit_error
+    // bit 31:5：保留，读回 0
     assign status_word = {
-        28'b0,
+        27'b0,
+        commit_error,
         commit_overrun,
         commit_done,
         commit_pending,
